@@ -16,6 +16,7 @@ export const CLIENT_LABELS: Record<ClientKey, string> = {
   grok: "Grok CLI",
   mcode: "MCode",
   cline: "Cline",
+  antigravity: "Antigravity",
 };
 
 export function clientLabel(client: ClientKey): string {

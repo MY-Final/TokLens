@@ -27,6 +27,7 @@ const BAR_CLASSES: Record<ClientKey, string> = {
   grok: "[&_[data-slot=progress-indicator]]:bg-client-grok",
   mcode: "[&_[data-slot=progress-indicator]]:bg-client-mcode",
   cline: "[&_[data-slot=progress-indicator]]:bg-client-cline",
+  antigravity: "[&_[data-slot=progress-indicator]]:bg-client-antigravity",
 };
 
 /** 排行行：名称、已知 Token、请求数与占比分列，数值右对齐便于比对。 */

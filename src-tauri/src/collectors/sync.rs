@@ -1,5 +1,6 @@
 //! Dispatch independent client scans; one failure never stops the remaining clients.
 
+use super::antigravity::AntigravityCollector;
 use super::copilot::CopilotCollector;
 use super::workbuddy::WorkBuddyCollector;
 use super::{
@@ -29,6 +30,7 @@ pub struct CollectorRoots {
     pub grok: Option<PathBuf>,
     pub mcode: Option<PathBuf>,
     pub cline: Option<PathBuf>,
+    pub antigravity: Option<PathBuf>,
 }
 
 /// Root readability only; checking a file never reads its contents.
@@ -91,6 +93,13 @@ impl CollectorRoots {
                 paths.push(root.clone());
             }
         }
+        if client == Client::Antigravity {
+            paths = self
+                .antigravity
+                .as_deref()
+                .map(AntigravityCollector::source_paths)
+                .unwrap_or_default();
+        }
         paths
     }
 
@@ -109,6 +118,7 @@ impl CollectorRoots {
             Client::Grok => &self.grok,
             Client::Mcode => &self.mcode,
             Client::Cline => &self.cline,
+            Client::Antigravity => &self.antigravity,
         }
         .as_deref()
     }
@@ -129,6 +139,7 @@ impl CollectorRoots {
             grok: GrokCollector::default_root(),
             mcode: MCodeCollector::default_database(),
             cline: ClineCollector::default_root(),
+            antigravity: AntigravityCollector::default_root(),
         }
     }
 }
@@ -242,6 +253,10 @@ pub(crate) fn sync_clients_with_progress(
                 .cline
                 .as_ref()
                 .map(|root| ClineCollector::new(root).sync(store, options)),
+            Client::Antigravity => roots
+                .antigravity
+                .as_ref()
+                .map(|root| AntigravityCollector::new(root).sync(store, options)),
         }
         .unwrap_or_else(|| {
             Ok(SyncReport {

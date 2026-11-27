@@ -4,6 +4,7 @@
 //! 输出客户端无关的 [`SessionRecord`](crate::usage::model::SessionRecord) / [`MessageRecord`](crate::usage::model::MessageRecord)。本模块不做文件发现、不做读取，
 //! 因此可以用合成数据完整覆盖去重、累计值、缺失字段等口径分支。
 
+pub mod antigravity;
 mod claude_code;
 pub mod cline;
 mod codex;

@@ -14,7 +14,8 @@ export type ClientKey =
   | "gemini_cli"
   | "grok"
   | "mcode"
-  | "cline";
+  | "cline"
+  | "antigravity";
 
 export type TokenTotals = {
   inputTokens: number;

@@ -192,6 +192,22 @@ pub const CLINE_SEMANTICS: TokenSemantics = TokenSemantics {
     basis: "Cline 4.1.25 session usage contract: input = noCache + cacheRead + cacheWrite, output excludes reasoning; 1 local session / 10 usage records",
 };
 
+/// Antigravity `ModelUsageStats`（`gen_metadata` 内嵌 protobuf）。
+///
+/// 依据：本机 287 条生成记录中 `cache_read > input` 出现 268 条，说明 cache_read
+/// 不是 input 的子集；`output == thinking_output + response_output` 在 286/286 条成立，
+/// 推理是 output 的明细；客户端不落盘总量。`cache_write` 本机全为 0，与 input 的
+/// 关系没有正样本，无法确认，故不计入总量。
+pub const ANTIGRAVITY_SEMANTICS: TokenSemantics = TokenSemantics {
+    id: "antigravity.generation.v1",
+    cache_read: FieldRelation::Separate,
+    reasoning: FieldRelation::IncludedIn,
+    cache_write_in_input: FieldRelation::Unknown,
+    cache_write_counts_in_total: false,
+    client_reports_total: false,
+    basis: "local sample (2026-11-27): cache_read > input on 268/287 generations; output == thinking + response on 286/286; cache_write always 0",
+};
+
 pub fn semantics_for(client: Client) -> &'static TokenSemantics {
     match client {
         Client::Codex => &CODEX_SEMANTICS,
@@ -207,6 +223,7 @@ pub fn semantics_for(client: Client) -> &'static TokenSemantics {
         Client::Grok => &GROK_SEMANTICS,
         Client::Mcode => &MCODE_SEMANTICS,
         Client::Cline => &CLINE_SEMANTICS,
+        Client::Antigravity => &ANTIGRAVITY_SEMANTICS,
     }
 }
 

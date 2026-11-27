@@ -42,6 +42,7 @@
 | Grok CLI    | `grok.turn.v1`                   | 包含（正样本与展示契约）  | 包含（正样本与展示契约）  | 未知、不计入                 | 是（会话与轮级 totalTokens）                            |
 | MCode       | `mcode.request.v1`               | 独立                      | 未知                      | 独立、计入                   | 否（reasoning 明确为 0 时四桶换算）                     |
 | Cline       | `cline.messages.v1`              | 包含（子集）              | 客户端不提供              | 包含（子集）、计入           | 否（由四个互不重叠的分桶换算）                          |
+| Antigravity | `antigravity.generation.v1`      | 独立                      | 包含（子集）              | 未知、不计入                 | 否（由分桶换算）                                        |
 
 由此得到的**互不重叠分桶**（任意两项相加都不会重复计入同一批 token）：
 
@@ -57,54 +58,57 @@
 
 新增客户端规范分桶：Gemini input=input−cached、output=output、reasoning=thoughts、cache_read=cached、cache_write=NULL；tool 没有已验证对应桶，不冒充缓存写入。Grok input=inputTokens−cachedReadTokens、output=outputTokens−reasoningTokens；两者缺少拆分字段或扣除矛盾时为 NULL；缓存写入只保留自报值且不计入总量。MCode input/两缓存保持独立；reasoning 明确为 0 时保留 output，否则 output=NULL，不能把未知输出关系画成可相加的桶。三者均保留缺失与实测零的区别。
 Cline input=input−cacheRead−cacheWrite、output=output（客户端写盘前已扣掉推理）、reasoning=NULL、cache_read=cacheRead、cache_write=cacheWrite（计入总量）：缓存读写都在输入内，扣除后四个桶互不重叠，规范总量等于客户端的 input+output。
+Antigravity input=inputTokens、output=outputTokens−thinkingOutputTokens、reasoning=thinkingOutputTokens、cache_read=cacheReadTokens、cache_write=cacheWriteTokens（不计入总量）：thinking 是 output 的明细，cache_read 与 input 独立；缓存写入本机全为 0，非零值与 input 的关系未确认。
 
 1. 客户端提供总量时（Codex、OpenCode、MiMoCode、Pi Desktop、WorkBuddy、Gemini CLI、Grok CLI）直接采用客户端值（`total_basis = client_reported`），
    并与分桶求和做一致性校验，不一致时置 `client_total_mismatch = 1`，不静默修正。
-2. 原始记录未提供总量时（例如 Claude Code / DSH / Kimi Code / MCode）由完整必需分桶求和得出（`total_basis = derived_from_buckets`）；MCode 仅在 reasoning 明确为 0 时可换算总量。
+2. 原始记录未提供总量时（例如 Claude Code / DSH / Kimi Code / MCode / Antigravity）由完整必需分桶求和得出（`total_basis = derived_from_buckets`）；MCode 仅在 reasoning 明确为 0 时可换算总量。
 3. 必需分桶缺失（NULL）时总量为 `NULL`（`total_basis = unavailable`）并记录未知项，**不把缺失当 0**。
 4. `cache_write` 是否计入总量由口径决定：Codex/OpenCode 的客户端总量本身不含它，故不计入且标注未知；
    Claude Code / DSH / Kimi Code / MiMoCode / Pi Desktop 的 cache_write 与 input 独立，故计入。Copilot CLI 原生缓存已含于输入，拆分后计入；DSH 缓存字段省略时按协议默认 0，详见第 10 节。
    Cline 的 cache_write 同样含于输入：口径把它从 input 中扣除后再计入总量，保证缓存写入既不被漏掉也不被重复计入。
+   Antigravity 的 cache_write 本机全为 0，与 input 的关系没有正样本，故不计入总量并在非零时标注未知。
 
 ## 2. 未确认的语义（明确标注，不推断）
 
-| 未知项标识                                                    | 含义                                                                                   | 影响                                                   |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `cache_write.relation_to_input`                               | Codex / OpenCode 的 `cache_write` 与 `input` 的关系无法判定（本机取值全为 0 或缺样本） | 不计入总量；记录在 `unknown_relations` 列，UI 需可标注 |
-| `cache_read.missing`                                          | 客户端未提供 `cache_read`，无法把 input 拆成"未命中缓存"部分                           | `input` 桶保留原始值，总量按客户端值                   |
-| `reasoning.missing`                                           | 客户端未提供 `reasoning`，无法把 output 拆成"非推理"部分                               | 同上                                                   |
-| `total.unavailable_due_to_missing_fields`                     | 字段缺失导致总量未知                                                                   | `total_tokens` 为 NULL                                 |
-| `anomaly.cache_read_gt_input` / `anomaly.reasoning_gt_output` | 与声明的包含关系矛盾的数据                                                             | 分桶取 0 并标注，不 panic、不回绕                      |
-| `cline.detail_mismatch`                                       | 逐轮明细求和与清单累计值不一致（客户端尚未落盘或历史被截断）                           | 会话总量仍取客户端累计值，`message_coverage = partial` |
-| `cline.reasoning_unverified`                                  | 落盘文件出现了当前格式不提供的推理计数，字段关系需要重新确认                           | 该条记录总量置为 NULL，不猜测                          |
-| `anomaly.cache_write_gt_input`                                | `cache_write` 大于扣除缓存读取后的输入，与声明的包含关系矛盾                           | 分桶取 0 并标注，不 panic、不回绕                      |
+| 未知项标识                                                    | 含义                                                                                                 | 影响                                                   |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `cache_write.relation_to_input`                               | Codex / OpenCode / Antigravity 的 `cache_write` 与 `input` 的关系无法判定（本机取值全为 0 或缺样本） | 不计入总量；记录在 `unknown_relations` 列，UI 需可标注 |
+| `cache_read.missing`                                          | 客户端未提供 `cache_read`，无法把 input 拆成"未命中缓存"部分                                         | `input` 桶保留原始值，总量按客户端值                   |
+| `reasoning.missing`                                           | 客户端未提供 `reasoning`，无法把 output 拆成"非推理"部分                                             | 同上                                                   |
+| `total.unavailable_due_to_missing_fields`                     | 字段缺失导致总量未知                                                                                 | `total_tokens` 为 NULL                                 |
+| `anomaly.cache_read_gt_input` / `anomaly.reasoning_gt_output` | 与声明的包含关系矛盾的数据                                                                           | 分桶取 0 并标注，不 panic、不回绕                      |
+| `cline.detail_mismatch`                                       | 逐轮明细求和与清单累计值不一致（客户端尚未落盘或历史被截断）                                         | 会话总量仍取客户端累计值，`message_coverage = partial` |
+| `cline.reasoning_unverified`                                  | 落盘文件出现了当前格式不提供的推理计数，字段关系需要重新确认                                         | 该条记录总量置为 NULL，不猜测                          |
+| `anomaly.cache_write_gt_input`                                | `cache_write` 大于扣除缓存读取后的输入，与声明的包含关系矛盾                                         | 分桶取 0 并标注，不 panic、不回绕                      |
 
 ## 3. 去重标识
 
-| 客户端      | 会话键                                              | 消息键（`dedup_key`）                                                | 说明                                                                                                                      |
-| ----------- | --------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | `thread_id`（唯一键 `(client, client_session_id)`） | `response_id` → `token_count:<ordinal>` → 累计快照 → 文件行号        | 同一 thread 的多个 rollout 文件（续接/分页）只取累计值最大值，**绝不相加**；新旧格式混排规则见第 8 节                     |
-| Claude Code | `sessionId`                                         | `message.id`                                                         | 同一 `(sessionId, message.id)` 会被重复写入（本机最多 15 次，值一致），只保留一行                                         |
-| OpenCode    | `session.id` / `session_v2.id`                      | `message.id`                                                         | `session` 与 `session_v2` 按 `time_updated` 取新、平局取 `session_v2`，**绝不把两表相加**                                 |
-| DSH         | header `id`                                         | `step:<turn>:<step>[:attempt:<n>]`                                   | 同一尝试最终 usage 替换早期样本；重试分开统计，排除继承 seed                                                              |
-| Kimi Code   | state `id` / session_* 目录名 / 当前版会话目录名    | `agent:<folder>:line:<physical-line>`；1.1 用 `message:<message_id>` | 增量 usage 按 agent 与行号区分；1.1 按消息 id 去重，重复只保留最后一次；快照替换幂等，正文相同不代表同一次调用            |
-| MiMoCode    | session.id                                          | message.id                                                           | 排除导入消息，保留本地续聊，按数据库主键去重，不读取 event / part 镜像                                                    |
-| Pi Desktop  | header.sessionId                                    | operationId；旧版 message.id                                         | 全客户端物理操作去重，汇总 operations 只展开一次；更完整的总量优先                                                        |
-| WorkBuddy   | `sessionId`                                         | 原生输出事件 `id`                                                    | usage 镜像不相加；跨文件按事件时间取新；不使用复用的 provider / 对话 ID                                                   |
-| Copilot CLI | `sessions.id`                                       | `usage:<assistant_usage_events.id>`                                  | 数据库主键标识单次用量，不以 turn_index 或 agent_id 合并请求                                                              |
-| Gemini CLI  | `sessionId`                                         | 最终 `gemini.id`                                                     | 日志回放全记录替换、$set.messages 全量替换与 $rewindTo 后去重；会话镜像择一                                               |
-| Grok CLI    | `usage.sessionId`                                   | `turnNumber`                                                         | 轮级快照，不把 modelCalls 展开为虚构独立调用；session 与 turns 不相加                                                     |
-| MCode       | `local_runtime_sessions.session_id`                 | `local_runtime_token_usage.id`                                       | 主键标识物理请求，同 turn 多次调用不合并；不读取正文 revision                                                             |
-| Cline       | 清单 / 消息文件的 `session_id`                      | 落盘消息 `id`                                                        | 会话键取客户端会话 id；一条用量明细对应一轮调用，不是单次 HTTP 请求；子代理有独立会话，不与父会话的 `aggregateUsage` 相加 |
+| 客户端      | 会话键                                              | 消息键（`dedup_key`）                                                | 说明                                                                                                                                          |
+| ----------- | --------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex       | `thread_id`（唯一键 `(client, client_session_id)`） | `response_id` → `token_count:<ordinal>` → 累计快照 → 文件行号        | 同一 thread 的多个 rollout 文件（续接/分页）只取累计值最大值，**绝不相加**；新旧格式混排规则见第 8 节                                         |
+| Claude Code | `sessionId`                                         | `message.id`                                                         | 同一 `(sessionId, message.id)` 会被重复写入（本机最多 15 次，值一致），只保留一行                                                             |
+| OpenCode    | `session.id` / `session_v2.id`                      | `message.id`                                                         | `session` 与 `session_v2` 按 `time_updated` 取新、平局取 `session_v2`，**绝不把两表相加**                                                     |
+| DSH         | header `id`                                         | `step:<turn>:<step>[:attempt:<n>]`                                   | 同一尝试最终 usage 替换早期样本；重试分开统计，排除继承 seed                                                                                  |
+| Kimi Code   | state `id` / session_* 目录名 / 当前版会话目录名    | `agent:<folder>:line:<physical-line>`；1.1 用 `message:<message_id>` | 增量 usage 按 agent 与行号区分；1.1 按消息 id 去重，重复只保留最后一次；快照替换幂等，正文相同不代表同一次调用                                |
+| MiMoCode    | session.id                                          | message.id                                                           | 排除导入消息，保留本地续聊，按数据库主键去重，不读取 event / part 镜像                                                                        |
+| Pi Desktop  | header.sessionId                                    | operationId；旧版 message.id                                         | 全客户端物理操作去重，汇总 operations 只展开一次；更完整的总量优先                                                                            |
+| WorkBuddy   | `sessionId`                                         | 原生输出事件 `id`                                                    | usage 镜像不相加；跨文件按事件时间取新；不使用复用的 provider / 对话 ID                                                                       |
+| Copilot CLI | `sessions.id`                                       | `usage:<assistant_usage_events.id>`                                  | 数据库主键标识单次用量，不以 turn_index 或 agent_id 合并请求                                                                                  |
+| Gemini CLI  | `sessionId`                                         | 最终 `gemini.id`                                                     | 日志回放全记录替换、$set.messages 全量替换与 $rewindTo 后去重；会话镜像择一                                                                   |
+| Grok CLI    | `usage.sessionId`                                   | `turnNumber`                                                         | 轮级快照，不把 modelCalls 展开为虚构独立调用；session 与 turns 不相加                                                                         |
+| MCode       | `local_runtime_sessions.session_id`                 | `local_runtime_token_usage.id`                                       | 主键标识物理请求，同 turn 多次调用不合并；不读取正文 revision                                                                                 |
+| Cline       | 清单 / 消息文件的 `session_id`                      | 落盘消息 `id`                                                        | 会话键取客户端会话 id；一条用量明细对应一轮调用，不是单次 HTTP 请求；子代理有独立会话，不与父会话的 `aggregateUsage` 相加                     |
+| Antigravity | 会话库文件名（conversation id）                     | `gen:<step_index>`                                                   | 一个 `gen_metadata` 对应一次生成；`execution_id` 在同库重复出现，不能作请求键；与 `steps.metadata.model_usage` 是同一用量的两份副本，只取一份 |
 
 会话总量的取值依据记录在 `sessions.total_basis`：
 
 - `client_cumulative`：Codex，取该线程的累计值最大值（新旧两个累计计数器取最大，见第 8 节）；Cline 取清单 `metadata.usage` 的会话累计值（不含子代理），缺失时才回退到明细求和。
 - `client_reported`：OpenCode / Grok CLI，直接使用会话聚合列；Copilot Agent Host 在 CLI 求和基础上覆盖为 `client_reported`。
-- `sum_of_messages`：Claude Code / DSH / Kimi Code / MiMoCode / Pi Desktop / WorkBuddy / Copilot CLI / Gemini CLI / MCode，由去重后的消息求和得出。
+- `sum_of_messages`：Claude Code / DSH / Kimi Code / MiMoCode / Pi Desktop / WorkBuddy / Copilot CLI / Gemini CLI / MCode / Antigravity，由去重后的消息求和得出。
 
 `sessions.message_coverage` 记录请求明细完整度：Codex 的
-分页/续接文件（`ordinal` 不从 0 开始）标记为 `partial`，明细不完整但会话总量仍取累计值；Claude Code / DSH / Kimi Code / MiMoCode / Pi Desktop / WorkBuddy / Copilot CLI / Gemini CLI / MCode 按完整扫描汇总；Cline 逐轮明细求和与清单累计值一致时为 `complete`，不一致时为 `partial`（总量仍取客户端累计值），没有消息文件时为 `none`；OpenCode 由会话聚合与请求明细的已知总量校验、Grok CLI 由轮次计数对应关系校验，无法确认时标记 `partial`；Copilot Agent Host 明细始终为 `partial`，会话总量与请求求和可以不同。
+分页/续接文件（`ordinal` 不从 0 开始）标记为 `partial`，明细不完整但会话总量仍取累计值；Claude Code / DSH / Kimi Code / MiMoCode / Pi Desktop / WorkBuddy / Copilot CLI / Gemini CLI / MCode / Antigravity 按完整扫描汇总（Antigravity 有无法解析的生成记录时标记 `partial` 且会话总量置 NULL）；Cline 逐轮明细求和与清单累计值一致时为 `complete`，不一致时为 `partial`（总量仍取客户端累计值），没有消息文件时为 `none`；OpenCode 由会话聚合与请求明细的已知总量校验、Grok CLI 由轮次计数对应关系校验，无法确认时标记 `partial`；Copilot Agent Host 明细始终为 `partial`，会话总量与请求求和可以不同。
 
 ## 4. SQLite 表结构（v1）
 

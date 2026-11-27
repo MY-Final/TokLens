@@ -18,10 +18,11 @@ pub enum Client {
     Grok,
     Mcode,
     Cline,
+    Antigravity,
 }
 
 impl Client {
-    pub const ALL: [Client; 13] = [
+    pub const ALL: [Client; 14] = [
         Client::Codex,
         Client::ClaudeCode,
         Client::OpenCode,
@@ -35,6 +36,7 @@ impl Client {
         Client::Grok,
         Client::Mcode,
         Client::Cline,
+        Client::Antigravity,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -52,6 +54,7 @@ impl Client {
             Client::Grok => "grok",
             Client::Mcode => "mcode",
             Client::Cline => "cline",
+            Client::Antigravity => "antigravity",
         }
     }
 
@@ -70,6 +73,7 @@ impl Client {
             "grok" => Some(Client::Grok),
             "mcode" => Some(Client::Mcode),
             "cline" => Some(Client::Cline),
+            "antigravity" => Some(Client::Antigravity),
             _ => None,
         }
     }

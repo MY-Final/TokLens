@@ -197,6 +197,9 @@ pub fn dedup_key_note(client: Client) -> &'static str {
             "turn + step (chunk sample replaced by completed message, excluding inherited seed)"
         }
         Client::Cline => "session id + stored message id; per-turn metrics, not per HTTP request",
+        Client::Antigravity => {
+            "conversation id + generation step index; gen_metadata and steps usage are mirrors"
+        }
     }
 }
 

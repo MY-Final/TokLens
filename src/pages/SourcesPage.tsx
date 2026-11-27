@@ -30,6 +30,7 @@ const CLIENT_HINTS: Record<string, string> = {
   workbuddy: "WorkBuddy：WORKBUDDY_CONFIG_DIR",
   copilot: "Copilot：CLI 与 VS Code Agent Host（自动发现本机默认目录）",
   gemini_cli: "Gemini CLI：tmp 项目会话（排除 Antigravity）",
+  antigravity: "Antigravity：~/.gemini 下 IDE 与 CLI 的 conversations 会话库",
   grok: "Grok CLI：GROK_HOME 下的 sessions 用量快照",
   mcode: "MCode：MINIMAX_DATA_DIR / MAVIS_DATA_DIR 下的 v2 用量数据库",
   cline: "Cline：CLINE_DIR / CLINE_DATA_DIR 下的 data/sessions 会话文件",
@@ -223,6 +224,10 @@ export function SourcesPage({
                 ) : client.client === "gemini_cli" ? (
                   <p className="text-xs text-muted-foreground">
                     工具用量关系尚未确认，分项可能不等于客户端自报总量。
+                  </p>
+                ) : client.client === "antigravity" ? (
+                  <p className="text-xs text-muted-foreground">
+                    缓存读取与输入独立；缓存写入关系未确认，不计入总量。内联补全记录加密，无法统计。
                   </p>
                 ) : null}
                 {client.sourcePaths.length > 0 ? (

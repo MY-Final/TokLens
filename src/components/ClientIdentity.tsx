@@ -1,4 +1,5 @@
 import {
+  Antigravity,
   ClaudeCode,
   Cline,
   Codex,
@@ -32,6 +33,7 @@ const CLIENT_STYLES = {
   grok: { icon: Grok, className: "bg-client-grok/10 text-client-grok" },
   mcode: { icon: Minimax, className: "bg-client-mcode/10 text-client-mcode" },
   cline: { icon: Cline, className: "bg-client-cline/10 text-client-cline" },
+  antigravity: { icon: Antigravity, className: "bg-client-antigravity/10 text-client-antigravity" },
 } satisfies Record<ClientKey, { icon: ComponentType<{ size: number }>; className: string }>;
 
 export function ClientIdentity({

@@ -89,6 +89,16 @@ OpenCode 自 2026-10-18 00:56（+08:00）起把请求明细写入 `session_messa
 一条用量明细对应一轮调用而不是单次 HTTP 请求，界面与文档都按"轮"表述；落盘格式不提供推理计数，客户端也不自报总量，规范总量由四个互不重叠的分桶换算。
 复用已登记 LobeHub `Cline` 单色本地图标，新增 `client-cline` 身份色（`oklch(0.48 0.12 140)` / `oklch(0.76 0.18 140)`），已通过 `pnpm color:check` 的 L0 校验；不新增运行时依赖、权限或网络访问。
 
+### Antigravity 接入决策（2026-11-27）
+
+新增 `collectors/antigravity/`，按 discovery / protobuf / parser / sync / tests 拆分；纯归一化位于 `usage/normalize/antigravity.rs`。
+客户端标识为 `antigravity`，语义 ID 为 `antigravity.generation.v1`；客户端集合由十三个扩展为十四个，不新增数据库表、迁移或依赖。
+同时只读 `~/.gemini/antigravity/conversations/*.db` 与 `~/.gemini/antigravity-cli/conversations/*.db`；不读 `conversation_summaries.db`（标题 / 预览 / FTS）、`brain/` 与 `implicit/`（加密内联补全）。
+每个会话库取 `gen_metadata.data` 的 `ChatModelMetadata` / `ModelUsageStats` 作为唯一用量副本，`steps.metadata` 只补充时间，两表不相加；请求键为 `(conversation_id, step_index)`。
+外置 protobuf 字段号来自客户端内嵌 FileDescriptorProto；未知字段跳过，长度或计数越界即计为无法解析并让会话总量保持未知，不补零、不 panic。
+`cache_read` 与 `input` 独立（本机 268/287 条 cache_read > input），`thinking_output_tokens` 含于 `output_tokens`（286/286），`cache_write` 无正样本且不计入总量；客户端不提供总量，规范总量由分桶换算。
+复用 LobeHub `Antigravity` 单色本地图标（品牌色为白色，仅用单色），新增 `client-antigravity` 身份色（`oklch(0.55 0.14 100)` / `oklch(0.78 0.13 100)`），已通过 `pnpm color:check` 的 L0 校验；不新增运行时依赖、权限或网络访问。
+
 ### Gemini CLI / Grok CLI / MCode 接入决策（2026-10-13）
 
 新增 `collectors/gemini_cli/`、`collectors/grok/`、`collectors/mcode/`，各按 discovery / parser / sync / tests 拆分；纯归一化位于 `usage/normalize/{gemini_cli,grok,mcode}.rs`。
@@ -208,7 +218,7 @@ DSH（deepseek-hermes）新增 `collectors/dsh/`：只读 `~/.dsh/sessions/**/se
 已落地：Rust 侧的统一用量数据模型与本地 SQLite 存储（`src-tauri/src/usage/`）、Codex 采集器
 （`src-tauri/src/collectors/codex/`）、Tauri command 层（`src-tauri/src/commands/`），以及前端总览界面
 （`src/pages/`，侧边导航：总览 / 用量分析 / 会话明细 / 数据源管理）。
-Claude Code、OpenCode、DSH、Kimi Code、MiMoCode、Pi Desktop、WorkBuddy、GitHub Copilot、Gemini CLI、Grok CLI、MCode、Cline 采集器已接入；费用换算未实现（不展示统一金额）。
+Claude Code、OpenCode、DSH、Kimi Code、MiMoCode、Pi Desktop、WorkBuddy、GitHub Copilot、Gemini CLI、Grok CLI、MCode、Cline、Antigravity 采集器已接入；费用换算未实现（不展示统一金额）。
 新增架构组件时按第 8 节的 ADR 登记。
 
 ## 2. 分层与依赖方向
@@ -219,7 +229,7 @@ Claude Code、OpenCode、DSH、Kimi Code、MiMoCode、Pi Desktop、WorkBuddy、G
 React pages / hooks ──→ lib/api.ts ──→ Tauri commands
 React components ────→ lib/usage-types.ts (纯 DTO 类型)
 commands/queries + request_queries ────→ usage/analytics ──→ usage/store
-commands/sync ───────→ collectors/sync ──→ codex / claude_code / opencode / dsh / kimi_code / mimocode / pi_desktop / workbuddy / copilot / gemini_cli / grok / mcode / cline
+commands/sync ───────→ collectors/sync ──→ codex / claude_code / opencode / dsh / kimi_code / mimocode / pi_desktop / workbuddy / copilot / gemini_cli / grok / mcode / cline / antigravity
 collectors/codex/sync ──→ discovery / parser / thread
 collectors/codex/parser + thread ──→ usage/normalize
 collectors/codex/sync ──→ usage/store (只写 TokLens 自有库)
@@ -260,7 +270,7 @@ usage/tokens ────────→ usage/client
 | ------------------------ | -------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `get_overview_stats`     | `fromMs` / `toMs` / `todayFromMs` / `client`                         | 区间与今日的会话数、明细数、token 分桶、未知/不完整计数                 |
 | `get_daily_token_trend`  | `fromMs` / `dayCount` / `dayStartMs?` / `toMs?` / `client`           | 每日分桶（缺失日期补 0）                                                |
-| `get_client_usage`       | `fromMs` / `toMs`                                                    | 十三个客户端的会话/明细/token 与后端占比（支持不等于已发现数据）        |
+| `get_client_usage`       | `fromMs` / `toMs`                                                    | 十四个客户端的会话/明细/token 与后端占比（支持不等于已发现数据）        |
 | `get_rankings`           | `fromMs` / `toMs` / `client` / `limit`                               | 模型与项目排行                                                          |
 | `get_sessions`           | `args: SessionQuery`                                                 | 会话元数据搜索、精确模型 / 项目筛选、开始 / 请求时间筛选与稳定分页排序  |
 | `get_request_analysis`   | `fromMs` / `toMs` / `client`                                         | 完整区间客户端对比、已知请求均量、缓存命中及模型 / 项目归因             |
@@ -426,6 +436,7 @@ Windows x64、macOS Intel / Apple Silicon 分别执行 Rust 校验与无安装�
 | `collectors/mimocode/`        | SQLite WAL 只读事务、统计白名单投影、排除外部导入与快照替换                                                                                                                                                                        |
 | `collectors/pi_desktop/`      | schema 1 JSONL 白名单、物理操作账本 / legacy 残差、指纹与原子快照                                                                                                                                                                  |
 | `collectors/cline/`           | 会话目录发现、清单 / 消息文件类型化投影、清单与逐轮明细合成、原子快照同步                                                                                                                                                          |
+| `collectors/antigravity/`     | 双会话根发现、内嵌 protobuf 白名单投影、生成步与时间关联合成、逐库原子快照同步                                                                                                                                                     |
 | `collectors/sqlite_source.rs` | 客户端 SQLite 库的只读访问策略：客户端运行时就地只读打开（带读事务），否则回退内存快照；只统计白名单字段                                                                                                                           |
 | `collectors/` 公共模块        | `files` 发现与指纹；`sqlite_snapshot` 只读 SQLite/WAL 内存快照；`types` 同步协议；`sync` 独立调度各客户端；`test_support` 仅共享合成测试目录                                                                                       |
 | `commands/`                   | `state.rs` 管理应用状态，`sync.rs` 调度后台同步，`error.rs` 封装命令错误；`dto.rs` 统一跨端结构，`queries.rs` 仅查询与参数校验                                                                                                     |
@@ -504,14 +515,15 @@ Windows x64、macOS Intel / Apple Silicon 分别执行 Rust 校验与无安装�
 
 ### AI 品牌图标（2026-10-11）
 
-| 日期       | 决策                                                                                                                  | 状态   | 理由 / 影响                                                                                                  |
-| ---------- | --------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------ |
-| 2026-10-11 | 引入用户指定的 `@lobehub/icons`，品牌标识统一由 `ClientIdentity` 呈现                                                 | 已采纳 | 本地 SVG、统一品牌色；依赖与体积影响见下文                                                                   |
-| 2026-10-20 | 接入 Cline：新增 `collectors/cline/` 与 `usage/normalize/cline.rs`，注册 `client-cline` 身份色与 LobeHub `Cline` 图标 | 已采纳 | 复用既有完整快照与去重机制，不新增依赖、权限、联网或费用换算；子代理累计值不叠加，避免重复计数               |
-| 2026-10-20 | OpenCode 超过 2 GB 的本地库改为客户端运行时就地只读打开，内存快照保留为回退                                           | 已采纳 | 消除 `SQLITE_NOMEM` 导致的同步失败；峰值内存 2 078 MB → 75 MB；不改统计口径、不新增依赖、权限或联网          |
-| 2026-10-20 | Kimi Code 与 Pi Desktop 跟随客户端迁移数据目录与文件格式，新增 `md5` 反查工作目录摘要                                 | 已采纳 | 修回两个"已装已用但一条都没采到"的客户端；仅新增 `md5`（MIT、无传递依赖）用于路径反查，不改统计口径          |
-| 2026-10-20 | OpenCode 请求明细改读 `session_message` 表，并与历史 `message` 表按 `message.id` 去重合并                             | 已采纳 | 修回 10-18 之后全部缺失的请求明细；口径 id 与去重键不变，不新增依赖、权限或联网                              |
-| 2026-10-20 | 区间统计、每日趋势、客户端聚合与排行统一改为"请求时间优先"归集（新增 `usage/analytics/attribution.rs`）               | 已采纳 | 修回跨天长会话被整体堆到会话开始日的问题；历史数字会变动，已在 `docs/data-metrics.md` 口径 2.16 记录影响范围 |
+| 日期       | 决策                                                                                                                                                | 状态   | 理由 / 影响                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------ |
+| 2026-10-11 | 引入用户指定的 `@lobehub/icons`，品牌标识统一由 `ClientIdentity` 呈现                                                                               | 已采纳 | 本地 SVG、统一品牌色；依赖与体积影响见下文                                                                   |
+| 2026-10-20 | 接入 Cline：新增 `collectors/cline/` 与 `usage/normalize/cline.rs`，注册 `client-cline` 身份色与 LobeHub `Cline` 图标                               | 已采纳 | 复用既有完整快照与去重机制，不新增依赖、权限、联网或费用换算；子代理累计值不叠加，避免重复计数               |
+| 2026-11-27 | 接入 Antigravity：新增 `collectors/antigravity/` 与 `usage/normalize/antigravity.rs`，注册 `client-antigravity` 身份色与 LobeHub `Antigravity` 图标 | 已采纳 | 只读会话 SQLite 内嵌 protobuf 白名单；gen_metadata 与 steps 用量不相加；不新增依赖、权限、联网或费用换算     |
+| 2026-10-20 | OpenCode 超过 2 GB 的本地库改为客户端运行时就地只读打开，内存快照保留为回退                                                                         | 已采纳 | 消除 `SQLITE_NOMEM` 导致的同步失败；峰值内存 2 078 MB → 75 MB；不改统计口径、不新增依赖、权限或联网          |
+| 2026-10-20 | Kimi Code 与 Pi Desktop 跟随客户端迁移数据目录与文件格式，新增 `md5` 反查工作目录摘要                                                               | 已采纳 | 修回两个"已装已用但一条都没采到"的客户端；仅新增 `md5`（MIT、无传递依赖）用于路径反查，不改统计口径          |
+| 2026-10-20 | OpenCode 请求明细改读 `session_message` 表，并与历史 `message` 表按 `message.id` 去重合并                                                           | 已采纳 | 修回 10-18 之后全部缺失的请求明细；口径 id 与去重键不变，不新增依赖、权限或联网                              |
+| 2026-10-20 | 区间统计、每日趋势、客户端聚合与排行统一改为"请求时间优先"归集（新增 `usage/analytics/attribution.rs`）                                             | 已采纳 | 修回跨天长会话被整体堆到会话开始日的问题；历史数字会变动，已在 `docs/data-metrics.md` 口径 2.16 记录影响范围 |
 
 按用户指定的 [LobeHub 接入说明](https://icons.lobehub.com/skills.md)，引入 `@lobehub/icons`，
 由 `ClientIdentity` 统一使用 `Codex`、`ClaudeCode`、`OpenCode`、`DeepSeek`（DSH）的单色 SVG 组件。

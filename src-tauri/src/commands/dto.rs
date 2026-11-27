@@ -88,6 +88,7 @@ pub enum ClientParam {
     Grok,
     Mcode,
     Cline,
+    Antigravity,
 }
 
 impl From<ClientParam> for Client {
@@ -106,6 +107,7 @@ impl From<ClientParam> for Client {
             ClientParam::Grok => Client::Grok,
             ClientParam::Mcode => Client::Mcode,
             ClientParam::Cline => Client::Cline,
+            ClientParam::Antigravity => Client::Antigravity,
         }
     }
 }

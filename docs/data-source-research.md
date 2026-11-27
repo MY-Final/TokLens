@@ -1,7 +1,8 @@
-# 数据来源调研：十三个本地 AI 编程客户端
+# 数据来源调研：十四个本地 AI 编程客户端
 
-本文记录 TokLens 分阶段调研工作的**实际结果**：十三个客户端（分阶段补充）在本机（Windows）落地的本地用量数据来源、文件格式、
+本文记录 TokLens 分阶段调研工作的**实际结果**：十四个客户端（分阶段补充）在本机（Windows）落地的本地用量数据来源、文件格式、
 可获取字段、口径与限制。所有结论均来自本机真实数据的只读检查，未联网核实官方文档。
+另有 Antigravity 的调研与接入记录，见文末；它已计入上述客户端集合（共十四个）。
 
 ## 0. 调研方法与合规说明
 
@@ -14,13 +15,14 @@
 
 证据统计（本次实测）：
 
-| 数据源                                            | 文件数                       | 体量     | 覆盖时间                 |
-| ------------------------------------------------- | ---------------------------- | -------- | ------------------------ |
-| `%USERPROFILE%\.codex\sessions`                   | 353 个 rollout JSONL         | 988.5 MB | 2026-05-24 .. 2026-10-11 |
-| `%USERPROFILE%\.codex\archived_sessions`          | 24 个 rollout JSONL          | 8.5 MB   | 同上区间                 |
-| `%USERPROFILE%\.codex\state_5.sqlite`             | 1 个 SQLite                  | 2.8 MB   | 356 个线程               |
-| `%USERPROFILE%\.claude\projects`                  | 103 个文件（72 个 `.jsonl`） | 30.9 MB  | 2026-06-05 .. 2026-10-08 |
-| `%USERPROFILE%\.local\share\opencode\opencode.db` | 1 个 SQLite（WAL）           | 1 186 MB | 2026-08-10 .. 2026-10-09 |
+| 数据源                                                   | 文件数                       | 体量        | 覆盖时间                 |
+| -------------------------------------------------------- | ---------------------------- | ----------- | ------------------------ |
+| `%USERPROFILE%\.codex\sessions`                          | 353 个 rollout JSONL         | 988.5 MB    | 2026-05-24 .. 2026-10-11 |
+| `%USERPROFILE%\.codex\archived_sessions`                 | 24 个 rollout JSONL          | 8.5 MB      | 同上区间                 |
+| `%USERPROFILE%\.codex\state_5.sqlite`                    | 1 个 SQLite                  | 2.8 MB      | 356 个线程               |
+| `%USERPROFILE%\.claude\projects`                         | 103 个文件（72 个 `.jsonl`） | 30.9 MB     | 2026-06-05 .. 2026-10-08 |
+| `%USERPROFILE%\.local\share\opencode\opencode.db`        | 1 个 SQLite（WAL）           | 1 186 MB    | 2026-08-10 .. 2026-10-09 |
+| `%USERPROFILE%\.gemini\antigravity{,-cli}\conversations` | 7 个会话 SQLite（WAL）       | 单库 < 4 MB | 2026-11-25 .. 2026-11-27 |
 
 ## 1. 结论摘要
 
@@ -280,7 +282,7 @@
 - `session_message.session_id` 全部命中 `session_v2.id`（57/57），明细能挂到会话上。
 - 会话累计与明细求和的偏差：52/57 个会话逐条相等，其余 5 个合计偏差 0.52%（客户端累计快照与逐条求和的时点差）。
 
-## 5. 字段可得性总结（十三个客户端；本节为初始 Codex / Claude Code / OpenCode 三客户端对照）
+## 5. 字段可得性总结（十四个客户端；本节为初始 Codex / Claude Code / OpenCode 三客户端对照）
 
 | 能力             | Codex                                                     | Claude Code                                          | OpenCode                             |
 | ---------------- | --------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------ |
@@ -512,3 +514,31 @@ cacheCreation无正样本，headless projector的独立cache creation语义不�
 聚合语义（安装包证据）：`usage` 为会话自身累计值，`aggregateUsage = usage + 各子代理用量`，子代理另有独立会话目录；因此统计只用 `usage`，绝不再叠加 `aggregateUsage`。
 时点样本（1 会话 / 10 条用量记录，模型 `cline-free/minimax-m3.1-flash`）：客户端 input167871（含 cacheRead142776、cacheWrite0）、output3460；逐条求和与清单累计值完全一致。归一化后未缓存 input25095、cache_read142776、cache_write0、output3460，规范总量 171331 = 客户端 input + output。
 限制：一条用量明细对应一轮调用而非单次 HTTP 请求，重试与同轮多次模型调用无法逐次拆开；落盘格式不含推理计数，客户端也不自报总量；本机没有子代理与非零缓存写入样本，相关关系尚未本机验证。
+
+## Antigravity — 会话 SQLite 与内嵌 protobuf 用量（2026-11-27，已接入）
+
+本机安装 Antigravity 44.9.1，语言服务器为 `resources\bin\language_server.exe`（208 MB，Go 构建）。只读该二进制内嵌的 FileDescriptorProto 与 `%USERPROFILE%\.gemini\antigravity`、`%USERPROFILE%\.gemini\antigravity-cli` 下的会话库元数据；不执行客户端、不读取正文、不联网。二进制中存在 `ANTIGRAVITY_GEMINI_DIR`、`ANTIGRAVITY_APP_DATA_DIR` 等环境变量名，语义尚未验证；默认路径来自本机实测。
+
+数据布局：每个会话一个 `conversations\<conversationId>.db`（SQLite + WAL，单库最大约 3.4 MB），本机 7 个库均有生成记录；`conversation_summaries.db` 存放标题、预览与全文索引（FTS 列含 user_body / agent_body），属于标题与正文字段，不接入；`brain\<id>` 是会话工作区文件；`antigravity-cli\implicit\*.pb` 是加密的内联补全记录（首字节不是 protobuf、gzip 或 zstd 魔数，无法解析）。CLI 的 `conversations` 本机为空，但目录结构与 IDE 相同。
+
+每个会话库的关键表：`trajectory_meta`（trajectory_id、cascade_id、trajectory_type、source）、`steps`（idx、step_type、status、metadata、step_payload 等）、`gen_metadata`（idx、data）与 `trajectory_metadata_blob`（id、data）。`step_payload`、`render_info`、`task_details` 与 `brain` 下的文件均为正文，不读取。
+
+从 language_server.exe 内嵌描述符解析出的字段（消息 / 字段号）：
+
+- `CortexStepGeneratorMetadata`（`gen_metadata.data`）：1 chat_model、2 step_indices、3 planner_config、4 execution_id、5 error、8 mendel_experiment_ids、9 prompt_debug_str、10 has_ever_used_non_google_model、11 sensitivity_level。
+- `ChatModelMetadata`：1 system_prompt、3 model（枚举）、4 usage、5 model_cost、9 chat_start_metadata、11 time_to_first_token、12 streaming_duration、19 response_model、21 model_display_name、22 response_model_full。
+- `ModelUsageStats`：1 model、2 input_tokens、3 output_tokens、4 cache_write_tokens、5 cache_read_tokens、6 api_provider、7 message_id、8 response_header、9 thinking_output_tokens、10 response_output_tokens、11 response_id、12 provider_assigned_message_id、13 service_tier。
+- `CortexStepMetadata`：1 created_at、6 viewable_at、7 finished_generating_at、8 completed_at、9 model_usage、11 generator_model、12 execution_id、32 started_at、26 internal_metadata。
+- `CortexTrajectoryMetadata`：2 created_at、5 parent_conversation_id、6 root_conversation_id、7 workspace_uris（`file:///` URI）、17 nesting_depth、18 project_id。
+
+请求粒度：`steps.step_type = 15` 是模型生成步，`status = 3` 为 DONE；`gen_metadata` 一行对应一次生成，`step_indices` 的首项即该生成步。本机 259 条生成记录与 259 个已完成生成步一一对应，`gen_metadata` 与 `steps.metadata.model_usage` 的分桶数值 259/259 完全一致（同一数据的两份副本）；另有 1 个 `status = 8`（GENERATING）的生成步尚无 usage，应在完成后由下一次同步纳入。其余步类型（14、101、132、17）不含 model_usage。采集只取一份：`gen_metadata` 取模型名与用量，`steps` 取 created_at / viewable_at / status，按 step 索引关联，禁止两表相加。`execution_id` 在同库重复出现 2–22 次，不能作为请求键；请求键为 `(conversation_id, step_index)`。
+
+Token 关系（本机样本）：`output_tokens = thinking_output_tokens + response_output_tokens`，259/259 成立。`input_tokens` 不包含 `cache_read_tokens`：把 `ChatStartMetadata.context_window_metadata.estimated_tokens_used` 与 `input + cache_read` 对比，相关系数 0.995、恒定高约 0.6 万（上下文开销），与 `input` 单独对比没有该关系；据此推断 input 为未命中缓存的输入，cache_read 独立，但客户端未给出字段注释，接入时应把该关系记为未经官方契约确认。`cache_write_tokens` 本机全为 0，与 input 的关系未获正样本，不能把 0 当作缺失。客户端不落盘 total，`total_tokens` 只能由分桶求和（derived_from_buckets）；`model_cost` 在 259 条样本中均未出现，`ChatModelMetadata` 的 credit 字段是点数而非现金金额，本机没有可导入的费用值。
+
+时点样本（7 个会话库、259 次生成，2026-11-25 01:45 .. 2026-11-27 08:29 UTC）：input2795702、output270131（thinking102794 + response167337）、cache_read35157862、cache_write0。模型按 `response_model` / `model_display_name` 区分：`gemini-4-hydrogen`（High / Medium）、`gemini-4-hydrogen-tiered-high`、`gemini-4-neon`（High / Medium）；`generator_model` 是 codeium 枚举（1525 / 1526 / 1530 / 1532 / 1533），枚举名是占位符，不作为显示名。
+
+幂等与增量：沿用现有 `replace_client_snapshot` 全量快照，每个会话库登记为 `SourceFileKind::Sqlite`；扫描前后用 `sqlite_snapshot::signature` 校验主库与 WAL 指纹，源变化即放弃本次提交，读取失败的文件保留历史数据。当前 7 个库、单库不足 4 MB，全量重扫成本可接受；会话被删除时随快照消失，符合现有客户端语义。若未来库数量增长，可按文件指纹跳过未变化会话，但不改变去重键。
+
+隐私与限制：只读 `trajectory_metadata_blob` 的 created_at / workspace_uris / parent_conversation_id / nesting_depth / project_id，`steps` 的 idx / step_type / status / metadata 白名单（1、6、7、9、11、12），以及 `gen_metadata` 的 chat_model 数值与模型名字段；`system_prompt`、`prompt_debug_str`、`step_payload`、`conversation_summaries` 的标题 / 预览 / FTS 列、`brain` 与 `implicit` 均不读取。`implicit` 的内联补全记录是加密二进制，无法统计；若其计费，Antigravity 总量会低估。CLI 本机无会话样本，两个根共用同一 schema；macOS / Linux 路径未验证。`@lobehub/icons` 5.23.0 已包含 `Antigravity` 图标。
+
+接入结果：客户端标识 `antigravity`，口径 `antigravity.generation.v1`，采集器 `collectors/antigravity/{discovery,protobuf,parser,sync,tests}.rs` 与 `usage/normalize/antigravity.rs`，同时扫描 IDE 与 CLI 两个会话根。`protobuf` 只解出已登记字段，未知字段跳过，长度或计数越界即计为无法解析；会话总量由分桶换算，无法解析的生成记录使会话总量保持未知。未新增表、迁移、依赖或权限，费用换算继续不做。2026-11-27 关系核对时 287 个生成步中 `cache_read > input` 268 条、`output == thinking + response` 286/286 条；随后只读探针 7 个库 / 295 个生成步，0 条无法解析，规范总量 44932493（input2984686 + output208659 + reasoning119634 + cache_read41619514，cache_write0）。`cache_write` 正样本仍为 0；`implicit` 加密记录未统计。
